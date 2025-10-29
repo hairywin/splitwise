@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Bill Splitter — Single-File</title>
+  <style>
+    :root{
+      --bg:#0c0f14;
+      --card:#131826;
+      --muted:#94a3b8;
+      --ink:#e6e9ef;
+      --line:#1f2534;
+      --accent:#4f8cff;
+      --good:#22c55e;
+      --bad:#ef4444;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{
+      margin:0;
+      font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Helvetica,Arial,sans-serif;
+      color:var(--ink); background:linear-gradient(180deg,#0b0e14 0%, #0e1322 100%);
+    }
+    header{
+      position:sticky;top:0;z-index:2;
+      padding:20px 16px 10px;background:rgba(0,0,0,.25);backdrop-filter:blur(6px) saturate(120%);
+      border-bottom:1px solid var(--line)
+    }
+    header h1{margin:0;font-size:20px}
+    header p{margin:4px 0 0;font-size:13px;color:var(--muted)}
+    main{max-width:1100px;margin:16px auto;padding:0 16px}
+    .grid{display:grid;gap:16px;grid-template-columns:1fr}
+    @media (min-width:900px){.grid{grid-template-columns:1fr 1fr}.span-2{grid-column:1 / span 2}}
+    section.card{
+      background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;box-shadow:0 4px 14px rgba(0,0,0,.25)
+    }
+    h2{margin:0 0 10px;font-size:16px}
+    .row{display:flex;gap:10px;flex-wrap:wrap}
+    .row>*{flex:1 1 160px}
+    label{display:block;margin:8px 0 6px;font-size:12px;color:var(--muted)}
+    input[type="text"],input[type="number"],select{
+      width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:#0f1320;color:var(--ink)
+    }
+    input[type="number"]::-webkit-outer-spin-button,input[type="number"]::-webkit-inner-spin-button{appearance:none;margin:0}
+    .people-list{display:flex;gap:8px;flex-wrap:wrap}
+    .chip{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--line);border-radius:999px;background:#0f1320;font-size:13px}
+    .chip button{border:none;background:#1a2034;color:#cbd5e1;border-radius:7px;cursor:pointer;padding:0 6px}
+    .participants{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}
+    .checkbox{display:flex;align-items:center;gap:8px;padding:8px;border:1px solid var(--line);border-radius:10px;background:#0f1320}
+    .exp-list{display:flex;flex-direction:column;gap:10px}
+    .exp{display:flex;justify-content:space-between;gap:10px;align-items:center;border:1px solid var(--line);border-radius:12px;background:#0f1320;padding:10px}
+    .meta{font-size:12px;color:var(--muted)}
+    button{appearance:none;border:1px solid var(--line);background:#182036;color:var(--ink);padding:10px 12px;border-radius:10px;cursor:pointer;font-weight:600}
+    button.primary{background:var(--accent);border-color:transparent;color:white}
+    button.small{padding:6px 10px;font-size:12px;border-radius:8px}
+    button.ghost{background:transparent}
+    .hr{height:1px;background:var(--line);margin:10px 0}
+    .table{width:100%;border-collapse:collapse}
+    .table th,.table td{padding:10px;border-bottom:1px solid var(--line);text-align:left;font-size:14px}
+    .table th{color:var(--muted)}
+    .money{font-variant-numeric:tabular-nums}
+    .pos{color:var(--good)} .neg{color:var(--bad)}
+    .settlements{display:flex;flex-direction:column;gap:8px}
+    .settlement{display:flex;justify-content:space-between;align-items:center;border:1px solid var(--line);background:#0f1320;border-radius:10px;padding:10px}
+    .help{font-size:12px;color:var(--muted);margin-top:6px}
+    footer{max-width:1100px;margin:8px auto 32px;padding:0 16px;color:var(--muted);font-size:12px}
+    .nowrap{white-space:nowrap}
+    .right{margin-left:auto}
+    .toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  </style>
+</head>
+<body>
+<header>
+  <h1>Bill Splitter</h1>
+  <p>Add people and expenses. Auto-saves to your browser. Export/Import JSON for backups.</p>
+</header>
+
+<main>
+  <div class="grid">
+    <!-- PEOPLE -->
+    <section class="card" id="peopleCard">
+      <h2>People</h2>
+      <form id="personForm" class="row" autocomplete="off">
+        <div>
+          <label for="personName">Name</label>
+          <input id="personName" type="text" placeholder="e.g., Alice" required />
+        </div>
+        <div style="align-self:flex-end">
+          <button class="primary" type="submit">Add Person</button>
+        </div>
+      </form>
+      <div id="peopleList" class="people-list" aria-live="polite"></div>
+      <p class="help">Removing a person removes their paid expenses and drops them from other expenses.</p>
+    </section>
+
+    <!-- EXPENSES -->
+    <section class="card" id="expensesCard">
+      <div class="toolbar" style="justify-content:space-between">
+        <h2 style="margin:0">Expenses</h2>
+        <div class="toolbar">
+          <button type="button" class="small ghost" id="exportBtn" title="Download JSON backup">Export</button>
+          <button type="button" class="small ghost" id="importBtn" title="Load JSON backup">Import</button>
+          <input id="importFile" type="file" accept="application/json" style="display:none">
+        </div>
+      </div>
+      <form id="expenseForm" autocomplete="off">
+        <div class="row">
+          <div>
+            <label for="desc">Description</label>
+            <input id="desc" type="text" placeholder="e.g., Dinner" required />
+          </div>
+          <div>
+            <label for="amount">Amount</label>
+            <input id="amount" type="number" min="0.01" step="0.01" placeholder="e.g., 60.00" required />
+          </div>
+        </div>
+        <div class="row">
+          <div>
+            <label for="payer">Who paid</label>
+            <select id="payer" required></select>
+          </div>
+          <div style="flex:2 1 300px">
+            <div class="toolbar" style="margin-top:6px">
+              <label style="margin:0">Participants</label>
+              <label class="checkbox" style="margin-left:auto">
+                <input id="selectAll" type="checkbox" />
+                <span>Select all</span>
+              </label>
+            </div>
+            <div id="participants" class="participants" style="margin-top:6px"></div>
+          </div>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <div style="align-self:flex-end">
+            <button class="primary" type="submit">Add Expense</button>
+          </div>
+          <div style="align-self:flex-end">
+            <button type="button" class="ghost small" id="clearAll">Clear all data</button>
+          </div>
+        </div>
+      </form>
+
+      <div class="hr"></div>
+
+      <div id="expenseList" class="exp-list" aria-live="polite"></div>
+    </section>
+
+    <!-- SUMMARY -->
+    <section class="card span-2" id="summaryCard">
+      <div class="toolbar" style="justify-content:space-between">
+        <h2 style="margin:0">Summary</h2>
+        <label class="checkbox" title="Minimize transfers by netting cycles like A→B→C into A→C">
+          <input id="simplifyToggle" type="checkbox" checked />
+          <span>Simplify transfers</span>
+        </label>
+      </div>
+      <table class="table" id="summaryTable" aria-describedby="summaryHelp">
+        <thead>
+          <tr>
+            <th>Person</th>
+            <th class="nowrap">Paid</th>
+            <th class="nowrap">Owed</th>
+            <th class="nowrap">Net</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+      <p id="summaryHelp" class="help">Net = Paid − Owed. Positive means they should receive. Negative means they should pay.</p>
+    </section>
+
+    <!-- SETTLEMENTS -->
+    <section class="card span-2" id="settlementsCard">
+      <h2>Settlements</h2>
+      <div id="settlementList" class="settlements" aria-live="polite"></div>
+      <p class="help">
+        When “Simplify transfers” is on, debts are automatically combined to reduce the number of repayments
+        (e.g., if A owes B $10 and B owes C $10, then A pays C $10).
+      </p>
+    </section>
+  </div>
+</main>
+
+<footer>
+  Auto-save uses your browser’s localStorage. Starter data loads only if no saved data exists. Export for backups.
+</footer>
+
+<script>
+/*
+  Local save strategy
+  -------------------
+  - Persist state to localStorage on every render: localStorage[STORAGE_KEY] = JSON.stringify(state).
+  - On load: try to restore; if none, load starter data.
+  - Export: download JSON file of current state.
+  - Import: select a JSON file; replace state if valid; re-render.
+*/
+
+(function(){
+  // --- Helpers
+  const $  = (s,el=document)=>el.querySelector(s);
+  const $$ = (s,el=document)=>Array.from(el.querySelectorAll(s));
+  const uid = (p='id_')=>p+Math.random().toString(36).slice(2,10);
+  const toCents = (v)=>{ const n = parseFloat(String(v).replace(/[^0-9.]/g,'')); return Number.isFinite(n)?Math.round(n*100):NaN; };
+  const fmt = (c)=>{ const sign=c<0?'-':''; const v=Math.abs(c); return sign+'$'+(v/100).toFixed(2); };
+  const esc = (s)=>String(s).replace(/[&<>"']/g,m=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+  const STORAGE_KEY = 'billSplitter_v3';
+
+  // --- State
+  const state = { people:[], expenses:[] };
+
+  // --- DOM refs
+  const personForm = $('#personForm'), personName = $('#personName'), peopleList = $('#peopleList');
+  const expenseForm = $('#expenseForm'), descInput = $('#desc'), amountInput = $('#amount');
+  const payerSelect = $('#payer'), participantsWrap = $('#participants'), selectAll = $('#selectAll');
+  const expenseList = $('#expenseList'), clearAllBtn = $('#clearAll');
+  const summaryBody = $('#summaryTable tbody'), settlementList = $('#settlementList');
+  const simplifyToggle = $('#simplifyToggle');
+  const exportBtn = $('#exportBtn'), importBtn = $('#importBtn'), importFile = $('#importFile');
+
+  // --- Persistence
+  function saveToStorage(){
+    try{
+      const data = JSON.stringify(state);
+      localStorage.setItem(STORAGE_KEY, data);
+    }catch(e){
+      // ignore quota or privacy errors
+      console.warn('Save failed:', e);
+    }
+  }
+
+  function isValidState(obj){
+    if(!obj || typeof obj!=='object') return false;
+    if(!Array.isArray(obj.people) || !Array.isArray(obj.expenses)) return false;
+    const okP = obj.people.every(p=>p && typeof p.id==='string' && typeof p.name==='string');
+    const okE = obj.expenses.every(e=>
+      e && typeof e.id==='string' && typeof e.desc==='string' &&
+      Number.isFinite(e.amountCents) && typeof e.payerId==='string' &&
+      Array.isArray(e.participantIds)
+    );
+    return okP && okE;
+  }
+
+  function loadFromStorage(){
+    try{
+      const data = localStorage.getItem(STORAGE_KEY);
+      if(!data) return false;
+      const obj = JSON.parse(data);
+      if(!isValidState(obj)) return false;
+      state.people = obj.people;
+      state.expenses = obj.expenses;
+      return true;
+    }catch(e){
+      console.warn('Load failed:', e);
+      return false;
+    }
+  }
+
+  function clearStorage(){
+    try{ localStorage.removeItem(STORAGE_KEY); }catch(e){}
+  }
+
+  function exportJSON(){
+    const blob = new Blob([JSON.stringify(state,null,2)], {type:'application/json'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    const stamp = new Date().toISOString().replace(/[:.]/g,'-');
+    a.download = `bill-splitter-${stamp}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  function importJSONFile(file){
+    const reader = new FileReader();
+    reader.onload = ()=>{
+      try{
+        const obj = JSON.parse(reader.result);
+        if(!isValidState(obj)){ alert('Invalid JSON schema.'); return; }
+        state.people = obj.people;
+        state.expenses = obj.expenses;
+        renderAll();
+      }catch(e){
+        alert('Could not parse JSON.');
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  // --- People actions
+  function addPerson(name){
+    name = String(name||'').trim();
+    if(!name) return;
+    state.people.push({ id: uid('p_'), name });
+    renderAll();
+  }
+  function removePerson(id){
+    state.people = state.people.filter(p=>p.id!==id);
+    state.expenses = state.expenses
+      .filter(e=>e.payerId!==id)
+      .map(e=>({ ...e, participantIds: e.participantIds.filter(pid=>pid!==id) }))
+      .filter(e=>e.participantIds.length>0);
+    renderAll();
+  }
+
+  // --- Expense actions
+  function addExpense(obj){
+    const { desc, amountCents, payerId, participantIds } = obj;
+    if(!desc || !Number.isFinite(amountCents) || amountCents<=0) return;
+    if(!payerId || !state.people.some(p=>p.id===payerId)) return;
+    if(!participantIds || participantIds.length===0) return;
+    state.expenses.push({ id: uid('e_'), desc, amountCents, payerId, participantIds:[...participantIds] });
+    renderAll();
+  }
+  function removeExpense(id){
+    state.expenses = state.expenses.filter(e=>e.id!==id);
+    renderAll();
+  }
+
+  // --- Math
+  function computeBalances(){
+    const paid = Object.create(null);
+    const owed = Object.create(null);
+    for(const p of state.people){ paid[p.id]=0; owed[p.id]=0; }
+
+    for(const e of state.expenses){
+      if(paid[e.payerId]===undefined) continue;
+      paid[e.payerId] += e.amountCents;
+
+      const ids = e.participantIds.slice();
+      const n = ids.length; if(n===0) continue;
+      const base = Math.floor(e.amountCents / n);
+      const rem  = e.amountCents % n;
+
+      ids.forEach((pid,idx)=>{
+        if(owed[pid]===undefined) return;
+        const share = base + (idx < rem ? 1 : 0);
+        owed[pid] += share;
+      });
+    }
+
+    const out = {};
+    for(const p of state.people){
+      const net = (paid[p.id]||0) - (owed[p.id]||0);
+      out[p.id] = { person:p, paid:paid[p.id]||0, owed:owed[p.id]||0, net };
+    }
+    return out;
+  }
+
+  // Raw transfers per-expense
+  function rawTransfers(){
+    const transfers = [];
+    for(const e of state.expenses){
+      const n = e.participantIds.length; if(n===0) continue;
+      const base = Math.floor(e.amountCents / n);
+      const rem  = e.amountCents % n;
+      e.participantIds.forEach((pid,idx)=>{
+        const share = base + (idx < rem ? 1 : 0);
+        if(pid !== e.payerId && share>0){
+          transfers.push({ from: pid, to: e.payerId, amount: share });
+        }
+      });
+    }
+    // Combine identical pairs
+    const key = (a,b)=>a+'>'+b;
+    const map = new Map();
+    for(const t of transfers){
+      const k = key(t.from,t.to);
+      map.set(k,(map.get(k)||0)+t.amount);
+    }
+    return Array.from(map, ([k,amount])=>{
+      const [from,to]=k.split('>');
+      return { from, to, amount };
+    });
+  }
+
+  // Simplified transfers via netting
+  function simplifiedTransfers(balances){
+    const creditors=[], debtors=[];
+    for(const id in balances){
+      const n = balances[id].net;
+      if(n>0) creditors.push({ id, amount:n });
+      else if(n<0) debtors.push({ id, amount:-n });
+    }
+    creditors.sort((a,b)=>b.amount-a.amount);
+    debtors.sort((a,b)=>b.amount-a.amount);
+
+    const res=[];
+    let i=0,j=0;
+    while(i<debtors.length && j<creditors.length){
+      const d=debtors[i], c=creditors[j];
+      const pay=Math.min(d.amount,c.amount);
+      res.push({ from:d.id, to:c.id, amount:pay });
+      d.amount-=pay; c.amount-=pay;
+      if(d.amount===0) i++;
+      if(c.amount===0) j++;
+    }
+    return res;
+  }
+
+  // --- Rendering
+  function renderPeople(){
+    peopleList.innerHTML='';
+    if(state.people.length===0){
+      const p=document.createElement('p'); p.className='meta'; p.textContent='No people yet.';
+      peopleList.appendChild(p); return;
+    }
+    for(const person of state.people){
+      const el=document.createElement('div');
+      el.className='chip';
+      el.innerHTML=`<span>${esc(person.name)}</span>`;
+      const x=document.createElement('button'); x.type='button'; x.textContent='×'; x.title='Remove';
+      x.addEventListener('click',()=>removePerson(person.id));
+      el.appendChild(x);
+      peopleList.appendChild(el);
+    }
+  }
+
+  function renderExpenseFormPeople(){
+    // payer
+    payerSelect.innerHTML='';
+    if(state.people.length===0){
+      payerSelect.disabled=true;
+      payerSelect.innerHTML='<option value="">Add people first</option>';
+    }else{
+      payerSelect.disabled=false;
+      for(const p of state.people){
+        const o=document.createElement('option'); o.value=p.id; o.textContent=p.name;
+        payerSelect.appendChild(o);
+      }
+    }
+    // participants
+    participantsWrap.innerHTML='';
+    if(state.people.length===0){
+      const p=document.createElement('p'); p.className='meta'; p.textContent='Add people to select participants.';
+      participantsWrap.appendChild(p);
+      return;
+    }
+    for(const p of state.people){
+      const id=uid('chk_');
+      const label=document.createElement('label'); label.className='checkbox'; label.htmlFor=id;
+      label.innerHTML=`<input type="checkbox" id="${id}" value="${p.id}"><span>${esc(p.name)}</span>`;
+      participantsWrap.appendChild(label);
+    }
+    selectAll.checked=false;
+  }
+
+  function renderExpenses(){
+    expenseList.innerHTML='';
+    if(state.expenses.length===0){
+      const p=document.createElement('p'); p.className='meta'; p.textContent='No expenses yet.';
+      expenseList.appendChild(p); return;
+    }
+    for(const e of state.expenses){
+      const payer = state.people.find(p=>p.id===e.payerId)?.name || 'Unknown';
+      const names = e.participantIds.map(id=>state.people.find(p=>p.id===id)?.name).filter(Boolean);
+      const el=document.createElement('div'); el.className='exp';
+      el.innerHTML=`
+        <div>
+          <div><strong>${esc(e.desc)}</strong> · <span class="money">${fmt(e.amountCents)}</span></div>
+          <div class="meta">Paid by ${esc(payer)} · Split among ${names.map(esc).join(', ')}</div>
+        </div>
+        <div class="right">
+          <button class="small" data-remove-exp="${e.id}">Remove</button>
+        </div>`;
+      expenseList.appendChild(el);
+    }
+  }
+
+  function renderSummaryAndSettlements(){
+    const balances = computeBalances();
+
+    // Summary table
+    summaryBody.innerHTML='';
+    const ids = Object.keys(balances).sort((a,b)=>{
+      const A=balances[a].person.name.toLowerCase(), B=balances[b].person.name.toLowerCase();
+      return A<B?-1:A>B?1:0;
+    });
+    for(const id of ids){
+      const b = balances[id];
+      const tr=document.createElement('tr');
+      tr.innerHTML=`
+        <td>${esc(b.person.name)}</td>
+        <td class="money">${fmt(b.paid)}</td>
+        <td class="money">${fmt(b.owed)}</td>
+        <td class="money ${b.net>0?'pos':(b.net<0?'neg':'')}">${fmt(b.net)}</td>`;
+      summaryBody.appendChild(tr);
+    }
+
+    // Settlements
+    settlementList.innerHTML='';
+    const transfers = simplifyToggle.checked ? simplifiedTransfers(balances) : rawTransfers();
+    if(transfers.length===0){
+      const done=document.createElement('div'); done.className='settlement';
+      done.innerHTML=`<span>All settled.</span><span class="money">$0.00</span>`;
+      settlementList.appendChild(done);
+    }else{
+      for(const t of transfers){
+        const from = balances[t.from]?.person.name || state.people.find(p=>p.id===t.from)?.name || 'Unknown';
+        const to   = balances[t.to]?.person.name   || state.people.find(p=>p.id===t.to)?.name   || 'Unknown';
+        const row=document.createElement('div'); row.className='settlement';
+        row.innerHTML=`<span>${esc(from)} pays ${esc(to)}</span><span class="money">${fmt(t.amount)}</span>`;
+        settlementList.appendChild(row);
+      }
+    }
+  }
+
+  function renderAll(){
+    renderPeople();
+    renderExpenseFormPeople();
+    renderExpenses();
+    renderSummaryAndSettlements();
+    // Persist after every change
+    saveToStorage();
+  }
+
+  // --- Events
+  personForm.addEventListener('submit', (e)=>{
+    e.preventDefault();
+    addPerson(personName.value);
+    personName.value=''; personName.focus();
+  });
+
+  expenseForm.addEventListener('submit',(e)=>{
+    e.preventDefault();
+    const desc = descInput.value.trim();
+    const amountCents = toCents(amountInput.value);
+    const payerId = payerSelect.value;
+    const participantIds = $$('input[type="checkbox"]', participantsWrap).filter(c=>c.checked).map(c=>c.value);
+
+    if(!desc){ alert('Enter a description.'); return; }
+    if(!Number.isFinite(amountCents) || amountCents<=0){ alert('Enter a valid amount.'); return; }
+    if(!payerId){ alert('Choose a payer.'); return; }
+    if(participantIds.length===0){ alert('Select at least one participant.'); return; }
+
+    addExpense({ desc, amountCents, payerId, participantIds });
+
+    // reset fields after render
+    descInput.value=''; amountInput.value='';
+    $$('input[type="checkbox"]', participantsWrap).forEach(c=>c.checked=false);
+    selectAll.checked=false;
+    descInput.focus();
+  });
+
+  expenseList.addEventListener('click',(e)=>{
+    const btn = e.target.closest('button[data-remove-exp]');
+    if(!btn) return;
+    removeExpense(btn.getAttribute('data-remove-exp'));
+  });
+
+  selectAll.addEventListener('change',()=>{
+    const on = selectAll.checked;
+    $$('input[type="checkbox"]', participantsWrap).forEach(c=>c.checked=on);
+  });
+
+  clearAllBtn.addEventListener('click',()=>{
+    if(confirm('Clear all people and expenses? This also clears local save.')){
+      state.people=[]; state.expenses=[];
+      clearStorage();
+      renderAll();
+    }
+  });
+
+  simplifyToggle.addEventListener('change', renderSummaryAndSettlements);
+
+  exportBtn.addEventListener('click', exportJSON);
+  importBtn.addEventListener('click', ()=>importFile.click());
+  importFile.addEventListener('change', ()=>{
+    const f = importFile.files?.[0];
+    if(f) importJSONFile(f);
+    importFile.value='';
+  });
+
+  // --- Starter data (only when no saved data)
+  function loadSample(){
+    const a={id:uid('p_'),name:'Alice'}, b={id:uid('p_'),name:'Bob'}, c={id:uid('p_'),name:'Carol'};
+    state.people.push(a,b,c);
+    state.expenses.push(
+      {id:uid('e_'),desc:'Dinner', amountCents:6000, payerId:a.id, participantIds:[a.id,b.id,c.id]},
+      {id:uid('e_'),desc:'Taxi',   amountCents:1800, payerId:b.id, participantIds:[b.id,c.id]},
+      {id:uid('e_'),desc:'Museum', amountCents:3000, payerId:c.id, participantIds:[a.id,c.id]}
+    );
+  }
+
+  // --- Init
+  if(!loadFromStorage()){ loadSample(); }
+  renderAll();
+})();
+</script>
+</body>
+</html>
